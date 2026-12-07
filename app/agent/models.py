@@ -79,7 +79,7 @@ class Lesson(Model):
 
 class ScheduleResult(Model):
     date: str
-    lessons: list[Lesson]
+    lessons: list[Lesson] = Field(max_length=100)
 
     _date = field_validator("date")(ScheduleArgs.iso_date.__func__)
 
@@ -161,7 +161,12 @@ ARGUMENT_MODELS = {
 
 
 def validate_arguments(name: str, arguments: dict, clock: Clock) -> Model:
-    model = ARGUMENT_MODELS.get(name)
+    if name == "search_materials":
+        from app.agent.materials import SearchArgs
+
+        model = SearchArgs
+    else:
+        model = ARGUMENT_MODELS.get(name)
     if model is None:
         raise AgentError(ErrorCode.UNKNOWN_TOOL)
     try:

@@ -10,6 +10,7 @@ from mcp.shared.exceptions import MCPError
 from app.agent.capability import CAPABILITY_META_KEY, CapabilityAuthority
 from app.agent.clock import Clock, SystemClock
 from app.agent.errors import AgentError, ErrorCode
+from app.agent.materials import MATERIALS_URI, MaterialsCatalog, SearchArgs, catalog, search
 from app.agent.mcp_contracts import (
     OUTPUT_MODELS,
     WEEK_URI,
@@ -36,7 +37,11 @@ DESCRIPTIONS = {
     ),
     "get_schedule": "Lessons on an ISO date from the configured schedule. Empty list is valid.",
     "add_reminder": "Save a future reminder after explicit confirmation by its owner.",
+    "search_materials": (
+        "Search the fixed local study corpus; returns bounded excerpts and document IDs."
+    ),
 }
+INPUT_MODELS = ARGUMENT_MODELS | {"search_materials": SearchArgs}
 
 
 @dataclass
@@ -115,7 +120,7 @@ def create_server(services: MCPServices | None = None) -> Server:
                         open_world_hint=name == "get_weather",
                     ),
                 )
-                for name, model in ARGUMENT_MODELS.items()
+                for name, model in INPUT_MODELS.items()
             ]
         )
 
@@ -127,6 +132,8 @@ def create_server(services: MCPServices | None = None) -> Server:
                 value = await current.weather.current(args.city)
             elif params.name == "get_schedule":
                 value = await current.schedule.for_date(args)
+            elif params.name == "search_materials":
+                value = search(args)
             else:
                 if current.authority is None:
                     raise AgentError(ErrorCode.NOT_CONFIRMED)
@@ -170,22 +177,31 @@ def create_server(services: MCPServices | None = None) -> Server:
                     name="current-week",
                     mime_type="application/json",
                     description="Read-only Monday–Sunday schedule in the configured timezone.",
-                )
+                ),
+                types.Resource(
+                    uri=MATERIALS_URI,
+                    name="materials-catalog",
+                    mime_type="application/json",
+                    description="Metadata for the fixed local study corpus.",
+                ),
             ]
         )
 
     async def read_resource(ctx, params):
-        if str(params.uri) != WEEK_URI:
+        if str(params.uri) not in {WEEK_URI, MATERIALS_URI}:
             raise MCPError(code=-32602, message=ErrorCode.INVALID_ARGUMENTS.value)
         try:
             current: MCPServices = ctx.lifespan_context
-            week = WeekResult.model_validate(await current.schedule.current_week())
+            if str(params.uri) == MATERIALS_URI:
+                value = MaterialsCatalog.model_validate(catalog())
+            else:
+                value = WeekResult.model_validate(await current.schedule.current_week())
             return types.ReadResourceResult(
                 contents=[
                     types.TextResourceContents(
-                        uri=WEEK_URI,
+                        uri=str(params.uri),
                         mime_type="application/json",
-                        text=week.model_dump_json(),
+                        text=value.model_dump_json(),
                     )
                 ]
             )

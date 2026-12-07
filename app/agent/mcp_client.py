@@ -3,6 +3,7 @@
 import asyncio
 import copy
 import json
+import sys
 from contextlib import asynccontextmanager
 
 from jsonschema import Draft202012Validator, FormatChecker
@@ -13,8 +14,10 @@ from pydantic import ValidationError
 from app.agent.capability import CAPABILITY_META_KEY, ReminderCapability
 from app.agent.clock import Clock, SystemClock
 from app.agent.errors import AgentError, ErrorCode
+from app.agent.materials import MaterialsCatalog
 from app.agent.mcp_contracts import (
     ALLOWED_TOOLS,
+    MATERIALS_URI,
     OUTPUT_MODELS,
     WEEK_URI,
     ToolFailure,
@@ -23,6 +26,7 @@ from app.agent.mcp_contracts import (
 )
 from app.agent.mcp_launch import StdioLaunch
 from app.agent.models import validate_arguments
+from app.agent.tracing import traced
 
 
 def safe_error(exc: Exception) -> AgentError:
@@ -99,7 +103,7 @@ class MCPCatalog:
                             resources.extend(
                                 item.model_dump(mode="json", by_alias=True)
                                 for item in page.resources
-                                if str(item.uri) == WEEK_URI
+                                if str(item.uri) in {WEEK_URI, MATERIALS_URI}
                             )
                         cursor = page.next_cursor
                         if cursor is None:
@@ -139,6 +143,7 @@ class MCPCatalog:
     ) -> dict:
         return await self._call("add_reminder", arguments, capability)
 
+    @traced("mcp", "call_tool", tool_arg="name")
     async def _call(
         self, name: str, arguments: dict, capability: ReminderCapability | None
     ) -> dict:
@@ -179,7 +184,9 @@ class MCPCatalog:
             raise AgentError(ErrorCode.INVALID_RESULT) from None
 
     async def read_resource(self, uri: str) -> dict:
-        if uri != WEEK_URI or not self._resources:
+        if uri not in {WEEK_URI, MATERIALS_URI} or uri not in {
+            str(item["uri"]) for item in self._resources
+        }:
             raise AgentError(ErrorCode.INVALID_ARGUMENTS)
         try:
             async with asyncio.timeout(self.timeout):
@@ -190,9 +197,12 @@ class MCPCatalog:
             if len(result.contents) != 1:
                 raise ValueError
             item = result.contents[0]
-            if str(item.uri) != WEEK_URI or item.mime_type != "application/json":
+            if str(item.uri) != uri or item.mime_type != "application/json":
                 raise ValueError
-            return WeekResult.model_validate(json.loads(item.text)).model_dump(mode="json")
+            if not isinstance(item.text, str) or len(item.text.encode("utf-8")) > 65_536:
+                raise ValueError
+            model = WeekResult if uri == WEEK_URI else MaterialsCatalog
+            return model.model_validate(json.loads(item.text)).model_dump(mode="json")
         except (ValueError, TypeError, AttributeError, ValidationError):
             raise AgentError(ErrorCode.INVALID_RESULT) from None
 
@@ -209,7 +219,8 @@ async def connect_stdio(launch: StdioLaunch, clock: Clock | None = None):
                     args=list(launch.args),
                     cwd=launch.cwd,
                     env=launch.env,
-                )
+                ),
+                errlog=sys.stderr,
             ) as streams,
             ClientSession(
                 *streams,

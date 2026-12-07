@@ -15,6 +15,7 @@ from openai import (
     PermissionDeniedError,
 )
 
+from app.agent.tracing import provider_usage, traced
 from app.config import Settings
 
 logger = logging.getLogger("app.llm")
@@ -89,6 +90,26 @@ def provider_error_details(exc: BaseException) -> tuple[int | None, str | None, 
 
 def unsupported_parameter(exc: BaseException, *names: str) -> bool:
     status, code, param = provider_error_details(exc)
+    if status == 400 and param is None:
+        # Some compatible gateways preserve only the provider's error message.
+        # Recognize an explicit unsupported-parameter sentence, never log it.
+        body = getattr(exc, "body", None)
+        error = body.get("error", body) if isinstance(body, dict) else None
+        message = error.get("message") if isinstance(error, dict) else None
+        if isinstance(message, str):
+            for name in names:
+                quoted = r"['\"]" + re.escape(name) + r"['\"]"
+                if re.search(
+                    r"\b(?:unsupported|unknown) parameter:\s*"
+                    + quoted
+                    + "|"
+                    + quoted
+                    + r"\s+is not supported\b",
+                    message,
+                    re.IGNORECASE,
+                ):
+                    param = name
+                    break
     return (
         status == 400
         and param in set(names)
@@ -144,6 +165,7 @@ class OpenAILLMClient:
         )
         return result.text
 
+    @traced("llm", "generate")
     async def generate_result(
         self, *, instructions: str, messages: list[dict[str, str]], temperature: float = 0.3
     ) -> LLMResult:
@@ -236,6 +258,11 @@ class OpenAILLMClient:
         )
         usage = getattr(response, "usage", None)
         model = getattr(response, "model", self.model)
+        provider_usage(
+            model_name=model,
+            input_tokens=getattr(usage, "input_tokens", None),
+            output_tokens=getattr(usage, "output_tokens", None),
+        )
         return LLMResult(
             text=output,
             model=model if isinstance(model, str) else self.model,

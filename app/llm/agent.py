@@ -3,6 +3,7 @@
 import json
 import logging
 import time
+from copy import deepcopy
 from uuid import uuid4
 
 from openai import BadRequestError, OpenAIError
@@ -18,6 +19,34 @@ from app.llm.client import (
 )
 
 logger = logging.getLogger("app.llm.agent")
+
+
+def strict_parameters(schema: dict) -> dict:
+    """Project discovered schemas into the provider's strict tool format.
+
+    The model must supply fields with defaults too. MCP validation and its
+    original optional fields remain owned by the discovered schema.
+    """
+    result = deepcopy(schema)
+
+    def visit(node):
+        if not isinstance(node, dict):
+            return
+        node.pop("default", None)
+        properties = node.get("properties")
+        if isinstance(properties, dict):
+            node["required"] = list(properties)
+            for child in properties.values():
+                visit(child)
+        for child in node.get("$defs", {}).values():
+            visit(child)
+        visit(node.get("items"))
+        for keyword in ("anyOf", "allOf", "oneOf"):
+            for child in node.get(keyword, []):
+                visit(child)
+
+    visit(result)
+    return result
 
 
 def _function_calling_unsupported(exc: BadRequestError) -> bool:
@@ -248,7 +277,7 @@ class AgentResponses:
                 "type": "function",
                 "name": tool["name"],
                 "description": tool.get("description") or "",
-                "parameters": tool.get("inputSchema", tool.get("input_schema")),
+                "parameters": strict_parameters(tool.get("inputSchema", tool.get("input_schema"))),
                 "strict": True,
             }
             for tool in tools

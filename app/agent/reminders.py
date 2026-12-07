@@ -15,6 +15,7 @@ from app.agent.errors import AgentError, ErrorCode
 from app.agent.mcp_contracts import ReminderOutput
 from app.agent.models import AuditDecision, Model, PreparedAction, ReminderArgs, ReminderText
 from app.agent.repository import AgentRepository
+from app.agent.tracing import traced
 
 logger = logging.getLogger("app.agent.audit")
 
@@ -79,6 +80,7 @@ class ReminderService:
             f"Текущее местное время: {self.clock.now().astimezone(timezone(zone)).isoformat()}."
         )
 
+    @traced("reminder", "prepare")
     async def prepare(
         self, *, owner: int, update_id: int, arguments: ReminderProposal
     ) -> PreparedAction:

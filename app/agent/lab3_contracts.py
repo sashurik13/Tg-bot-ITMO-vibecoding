@@ -98,7 +98,7 @@ Facts = Annotated[
 
 class AgentResult(Model):
     status: Literal["success", "needs_clarification", "not_found", "failed"]
-    message: str
+    message: str = Field(max_length=4096)
     confidence: Confidence
     facts: Facts
     used_tools: tuple[str, ...]
@@ -108,7 +108,7 @@ class AgentResult(Model):
 class ModelAnswer(Model):
     """Only these fields may cross from model output into an application result."""
 
-    message: str
+    message: str = Field(max_length=4096)
     confidence: Confidence
 
 

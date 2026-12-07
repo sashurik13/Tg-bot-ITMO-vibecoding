@@ -5,6 +5,7 @@ from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.exceptions import ClientDecodeError, TelegramAPIError
 from aiogram.types import Message
 
+from app.agent.tracing import traced
 from app.config import Settings
 
 logger = logging.getLogger("app.telegram")
@@ -29,6 +30,7 @@ def split_text(text: str) -> list[str]:
     return chunks
 
 
+@traced("telegram", "send")
 async def send_text(message: Message, text: str, *, reply_markup=None) -> bool:
     try:
         chunks = split_text(text)

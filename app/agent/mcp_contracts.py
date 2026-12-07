@@ -8,10 +8,12 @@ from pydantic import AwareDatetime, Field, model_validator
 
 from app.agent.clock import timezone
 from app.agent.errors import ErrorCode
+from app.agent.materials import SearchResult
 from app.agent.models import Lesson, Model, ScheduleArgs, ScheduleResult, ShortText, WeatherResult
 
 WEEK_URI = "schedule://current-week"
-ALLOWED_TOOLS = frozenset({"get_weather", "get_schedule", "add_reminder"})
+MATERIALS_URI = "materials://catalog"
+ALLOWED_TOOLS = frozenset({"get_weather", "get_schedule", "add_reminder", "search_materials"})
 
 
 class CityChoice(Model):
@@ -75,4 +77,5 @@ OUTPUT_MODELS = {
     "get_weather": WeatherResult,
     "get_schedule": ScheduleResult,
     "add_reminder": ReminderOutput,
+    "search_materials": SearchResult,
 }

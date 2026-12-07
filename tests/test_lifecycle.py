@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from aiohttp import ClientSession
 
-from app.config import Settings
+from app.config import ConfigError, Settings
 from app.health import HealthState, start_health_server
 
 
@@ -44,9 +44,11 @@ async def test_telegram_failure_closes_pool_and_session(monkeypatch):
     )
     monkeypatch.setattr(application, "create_pool", AsyncMock(return_value=pool))
     monkeypatch.setattr(application, "create_bot", Mock(return_value=bot))
+    monkeypatch.setattr(application, "migrate", AsyncMock(return_value=[]))
+    monkeypatch.setattr("app.startup.asyncio.sleep", AsyncMock())
     settings = Settings(bot_token="unused", postgres_password="unused")
     # Act
-    with pytest.raises(ConnectionError):
+    with pytest.raises(ConfigError, match="TELEGRAM_PROXY_URL"):
         await application.run(settings)
     # Assert
     pool.close.assert_awaited_once()
@@ -60,6 +62,7 @@ async def test_db_failure_closes_http_session(monkeypatch):
     bot = Mock(session=Mock(close=AsyncMock()))
     monkeypatch.setattr(application, "create_pool", AsyncMock(side_effect=ConnectionError))
     monkeypatch.setattr(application, "create_bot", Mock(return_value=bot))
+    monkeypatch.setattr(application, "migrate", AsyncMock(return_value=[]))
     # Act
     with pytest.raises(ConnectionError):
         await application.run(Settings(bot_token="unused", postgres_password="unused"))

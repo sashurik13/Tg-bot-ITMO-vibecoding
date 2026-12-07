@@ -146,6 +146,10 @@ async def answer_study(
     agent: ReadAgent | None = None,
     event_update: Update | None = None,
 ) -> None:
+    if isinstance(message, Message) and (
+        message.from_user is None or message.from_user.id != message.chat.id
+    ):
+        return
     if agent is not None and agent.reminders is not None and event_update is not None:
         from app.agent.service import ERROR_MESSAGES
 

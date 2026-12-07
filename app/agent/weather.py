@@ -190,6 +190,35 @@ class OpenMeteoWeather:
     def __init__(self, http: JSONClient):
         self.http = http
 
+    async def resolve(self, city: str) -> CityChoice:
+        """Resolve one explicit place for user confirmation; no settings are changed."""
+        query = LocationQuery.parse(city)
+        params = {"name": query.city, "count": 100, "language": "ru", "format": "json"}
+        if query.country_code:
+            params["countryCode"] = query.country_code
+        try:
+            raw = await self.http.get(GEOCODING_URL, params)
+            geo = GeoResponse.model_validate(raw)
+        except (ValidationError, ValueError, TypeError):
+            raise AgentError(ErrorCode.INVALID_RESULT) from None
+        choices = []
+        for item in geo.results:
+            if self._matches(query, item):
+                choice = CityChoice(
+                    city=item.name,
+                    country=item.country,
+                    region=", ".join(filter(None, (item.admin1, item.admin2))),
+                    latitude=item.latitude,
+                    longitude=item.longitude,
+                )
+                if choice not in choices:
+                    choices.append(choice)
+        if not choices:
+            raise AgentError(ErrorCode.CITY_NOT_FOUND)
+        if len(choices) != 1:
+            raise WeatherFailure(ToolFailure(error=ErrorCode.AMBIGUOUS_CITY, choices=choices))
+        return choices[0]
+
     async def current(self, city: str) -> WeatherResult:
         query = LocationQuery.parse(city)
         try:
